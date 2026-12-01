@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engine:
+    name: Engine & API (pytest, ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check . && ruff format --check .
+      - run: pytest --cov=canarylens --cov-fail-under=90
+      - run: pip-audit -r requirements.txt
+
+  dashboard:
+    name: Dashboard (tsc, eslint, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  canary-gate:
+    name: Canary gate self-test (composite action)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Healthy canary must PROMOTE
+        id: good
+        uses: ./
+        with:
+          metrics-file: backend/canarylens/examples/checkout-v2-healthy.json
+      - name: Regressed canary must ROLLBACK
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          metrics-file: backend/canarylens/examples/checkout-v2-regression.json
+      - name: Check decisions
+        env:
+          GOOD: ${{ steps.good.outputs.decision }}
+          BAD: ${{ steps.bad.outputs.decision }}
+          BAD_OUTCOME: ${{ steps.bad.outcome }}
+        run: |
+          echo "healthy=$GOOD regression=$BAD ($BAD_OUTCOME)"
+          test "$GOOD" = "PROMOTE"
+          test "$BAD" = "ROLLBACK"
+          test "$BAD_OUTCOME" = "failure"

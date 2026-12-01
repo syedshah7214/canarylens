@@ -1,0 +1,46 @@
+name: "CanaryLens canary gate"
+description: "Statistical canary analysis: compares baseline vs canary metric samples (Mann-Whitney U) and returns PROMOTE / HOLD / ROLLBACK."
+branding:
+  icon: activity
+  color: yellow
+inputs:
+  metrics-file:
+    description: "JSON file with baseline and canary samples per metric (see README)"
+    required: true
+  fail-on-hold:
+    description: "Treat HOLD as a failure (true/false)"
+    default: "false"
+outputs:
+  decision:
+    description: "PROMOTE, HOLD or ROLLBACK"
+    value: ${{ steps.judge.outputs.decision }}
+  score:
+    description: "Score 0-100"
+    value: ${{ steps.judge.outputs.score }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+    - name: Judge canary
+      id: judge
+      shell: bash
+      env:
+        CL_FILE: ${{ inputs.metrics-file }}
+        CL_FAIL_ON_HOLD: ${{ inputs.fail-on-hold }}
+        PYTHONPATH: ${{ github.action_path }}/backend
+      run: |
+        set +e
+        python -m canarylens judge "$CL_FILE" --format json > cl-result.json
+        code=$?
+        if [ "$code" = "2" ]; then exit 2; fi
+        python - <<'PY' >> "$GITHUB_OUTPUT"
+        import json
+        r = json.load(open("cl-result.json"))
+        print(f"decision={r['decision']}")
+        print(f"score={r['score']}")
+        PY
+        python -m canarylens judge "$CL_FILE" --summary
+        if [ "$code" = "3" ] && [ "$CL_FAIL_ON_HOLD" != "true" ]; then exit 0; fi
+        exit $code
