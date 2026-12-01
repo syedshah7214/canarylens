@@ -97,7 +97,7 @@ Input format (`metrics.json`):
 ### GitHub Action
 
 ```yaml
-- uses: <owner>/canarylens@main
+- uses: syedshah7214/canarylens@main
   id: canary
   with:
     metrics-file: metrics.json     # e.g. written by a k6 load test against baseline and canary

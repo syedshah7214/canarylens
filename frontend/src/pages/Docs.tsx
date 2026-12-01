@@ -4,7 +4,7 @@ import { API_BASE } from "../lib/api";
 
 const ACTION = `# .github/workflows/canary-gate.yml — after a load test wrote metrics.json
 - name: CanaryLens gate
-  uses: <owner>/canarylens@main
+  uses: syedshah7214/canarylens@main
   with:
     metrics-file: metrics.json   # baseline vs canary samples
 # exit 0 = PROMOTE · 1 = ROLLBACK · 3 = HOLD`;
